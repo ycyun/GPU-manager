@@ -1,0 +1,73 @@
+[root@gpu1 cloudstack-common]# gpu-manager get -o json
+{"status": "success", "gpu_nodes": [{"index": 0, "bus_id": "00000000:3b:00.0", "model": "NVIDIA A100-PCIE-40GB", "temperature_c": 32, "power_draw_w": 38, "power_limit_w": 250, "total_memory_mb": 40960, "used_memory_mb": 19969, "free_memory_mb": 20539, "mig_mode": "Disabled", "mdev_devices": [{"uuid": "d61cfa5c-8f28-438f-b291-186c225cdf14", "profile_name": "GRID A100-10C", "type_id": "nvidia-471", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cdf14", "persistent": true}, {"uuid": "d61cfa5c-8f28-438f-b291-186c225cdf12", "profile_name": "GRID A100-10C", "type_id": "nvidia-471", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cdf12", "persistent": true}, {"uuid": "d61cfa5c-8f28-438f-b291-186c225cdf13", "profile_name": "GRID A100-10C", "type_id": "nvidia-471", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cdf13", "persistent": true}, {"uuid": "d61cfa5c-8f28-438f-b291-186c225cdf11", "profile_name": "GRID A100-10C", "type_id": "nvidia-471", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cdf11", "persistent": true}], "mig_instances": []}, {"index": 1, "bus_id": "00000000:d8:00.0", "model": "NVIDIA A100-PCIE-40GB", "temperature_c": 39, "power_draw_w": 89, "power_limit_w": 250, "total_memory_mb": 40960, "used_memory_mb": 171, "free_memory_mb": 40337, "mig_mode": "Enabled", "mdev_devices": [{"uuid": "d61cfa5c-8f28-438f-b291-186c225cd113", "profile_name": "GRID A100-2-10C", "type_id": "nvidia-475", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cd113", "persistent": true}, {"uuid": "d61cfa5c-8f28-438f-b291-186c225cd111", "profile_name": "GRID A100-2-10C", "type_id": "nvidia-475", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cd111", "persistent": true}, {"uuid": "d61cfa5c-8f28-438f-b291-186c225cd112", "profile_name": "GRID A100-2-10C", "type_id": "nvidia-475", "sysfs_path": "/sys/bus/mdev/devices/d61cfa5c-8f28-438f-b291-186c225cd112", "persistent": true}], "mig_instances": [{"gpu_instance_id": 3, "compute_instance_id": 0, "mig_profile": "2g.10gb"}, {"gpu_instance_id": 5, "compute_instance_id": 0, "mig_profile": "2g.10gb"}, {"gpu_instance_id": 6, "compute_instance_id": 0, "mig_profile": "2g.10gb"}]}]}
+[root@gpu1 cloudstack-common]# ./scripts/vm/hypervisor/kvm/gpudiscovery.sh
+{ "gpus": [
+    {
+      "pci_address":"3b:00.0",
+      "vendor_id":"10de",
+      "device_id":"20f1",
+      "vendor":"NVIDIA Corporation",
+      "device":"GA100 [A100 PCIe 40GB]",
+      "driver":"nvidia",
+      "pci_class":"3D controller [0302]",
+      "iommu_group":"null",
+      "pci_root":"0000:3b:00.0",
+      "numa_node":-1,
+      "sriov_totalvfs":16,
+      "sriov_numvfs":16,
+      "max_instances":null,
+      "video_ram":null,
+      "max_heads":null,
+      "max_resolution_x":null,
+      "max_resolution_y":null,
+
+      "full_passthrough": {
+        "enabled":0,
+        "libvirt_address": {
+          "domain":"0x0000",
+          "bus":"0x3b",
+          "slot":"0x00",
+          "function":"0x0"
+        },
+        "used_by_vm":null
+      },
+
+      "vgpu_instances":[{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cdf11","profile_name":"GRID A100-10C","max_instances":4,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x4"},"used_by_vm":null},{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cdf12","profile_name":"GRID A100-10C","max_instances":4,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x5"},"used_by_vm":null},{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cdf13","profile_name":"GRID A100-10C","max_instances":4,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x6"},"used_by_vm":null},{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cdf14","profile_name":"GRID A100-10C","max_instances":4,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x7"},"used_by_vm":null}],
+      "vf_instances":[{"vf_pci_address":"3b:00.4","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x4"},"used_by_vm":null},{"vf_pci_address":"3b:00.5","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x5"},"used_by_vm":null},{"vf_pci_address":"3b:01.6","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x6"},"used_by_vm":null},{"vf_pci_address":"3b:01.7","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x7"},"used_by_vm":null},{"vf_pci_address":"3b:02.0","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x02","function":"0x0"},"used_by_vm":null},{"vf_pci_address":"3b:02.1","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x02","function":"0x1"},"used_by_vm":null},{"vf_pci_address":"3b:02.2","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x02","function":"0x2"},"used_by_vm":null},{"vf_pci_address":"3b:02.3","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x02","function":"0x3"},"used_by_vm":null},{"vf_pci_address":"3b:00.6","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x6"},"used_by_vm":null},{"vf_pci_address":"3b:00.7","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x00","function":"0x7"},"used_by_vm":null},{"vf_pci_address":"3b:01.0","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x0"},"used_by_vm":null},{"vf_pci_address":"3b:01.1","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x1"},"used_by_vm":null},{"vf_pci_address":"3b:01.2","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x2"},"used_by_vm":null},{"vf_pci_address":"3b:01.3","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x3"},"used_by_vm":null},{"vf_pci_address":"3b:01.4","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x4"},"used_by_vm":null},{"vf_pci_address":"3b:01.5","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0x3b","slot":"0x01","function":"0x5"},"used_by_vm":null}]
+    }
+,
+    {
+      "pci_address":"d8:00.0",
+      "vendor_id":"10de",
+      "device_id":"20f1",
+      "vendor":"NVIDIA Corporation",
+      "device":"GA100 [A100 PCIe 40GB]",
+      "driver":"nvidia",
+      "pci_class":"3D controller [0302]",
+      "iommu_group":"null",
+      "pci_root":"0000:d8:00.0",
+      "numa_node":-1,
+      "sriov_totalvfs":16,
+      "sriov_numvfs":16,
+      "max_instances":null,
+      "video_ram":null,
+      "max_heads":null,
+      "max_resolution_x":null,
+      "max_resolution_y":null,
+
+      "full_passthrough": {
+        "enabled":0,
+        "libvirt_address": {
+          "domain":"0x0000",
+          "bus":"0xd8",
+          "slot":"0x00",
+          "function":"0x0"
+        },
+        "used_by_vm":null
+      },
+
+      "vgpu_instances":[{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cd111","profile_name":"GRID A100-2-10C","max_instances":3,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x4"},"used_by_vm":null},{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cd112","profile_name":"GRID A100-2-10C","max_instances":3,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x5"},"used_by_vm":null},{"mdev_uuid":"d61cfa5c-8f28-438f-b291-186c225cd113","profile_name":"GRID A100-2-10C","max_instances":3,"video_ram":10240,"max_heads":1,"max_resolution_x":4096,"max_resolution_y":2400,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x6"},"used_by_vm":null}],
+      "vf_instances":[{"vf_pci_address":"d8:00.4","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x4"},"used_by_vm":null},{"vf_pci_address":"d8:00.5","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x5"},"used_by_vm":null},{"vf_pci_address":"d8:01.6","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x6"},"used_by_vm":null},{"vf_pci_address":"d8:01.7","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x7"},"used_by_vm":null},{"vf_pci_address":"d8:02.0","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x02","function":"0x0"},"used_by_vm":null},{"vf_pci_address":"d8:02.1","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x02","function":"0x1"},"used_by_vm":null},{"vf_pci_address":"d8:02.2","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x02","function":"0x2"},"used_by_vm":null},{"vf_pci_address":"d8:02.3","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x02","function":"0x3"},"used_by_vm":null},{"vf_pci_address":"d8:00.6","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x6"},"used_by_vm":null},{"vf_pci_address":"d8:00.7","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x00","function":"0x7"},"used_by_vm":null},{"vf_pci_address":"d8:01.0","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x0"},"used_by_vm":null},{"vf_pci_address":"d8:01.1","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x1"},"used_by_vm":null},{"vf_pci_address":"d8:01.2","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x2"},"used_by_vm":null},{"vf_pci_address":"d8:01.3","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x3"},"used_by_vm":null},{"vf_pci_address":"d8:01.4","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x4"},"used_by_vm":null},{"vf_pci_address":"d8:01.5","vf_profile":"","max_instances":null,"video_ram":null,"max_heads":null,"max_resolution_x":null,"max_resolution_y":null,"libvirt_address":{"domain":"0x0000","bus":"0xd8","slot":"0x01","function":"0x5"},"used_by_vm":null}]
+    }
+
+]}

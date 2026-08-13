@@ -149,8 +149,44 @@ class GPUInfoManager:
         return None
 
     @staticmethod
+    def get_mdev_vm_mapping() -> dict:
+        mapping = {}
+        # 1. Fast QEMU process cmdline scan
+        try:
+            res = run_cmd(["ps", "aux"])
+            for line in res.stdout.split("\n"):
+                if "qemu" in line and "sysfsdev" in line:
+                    vm_match = re.search(r"-name\s+(?:guest=)?([^\s,]+)", line)
+                    vm_name = vm_match.group(1) if vm_match else "qemu-vm"
+                    
+                    uuid_matches = re.findall(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", line)
+                    for u in uuid_matches:
+                        mapping[u.lower()] = vm_name
+        except Exception:
+            pass
+
+        # 2. Virsh dumpxml fallback if available
+        import shutil
+        if shutil.which("virsh"):
+            try:
+                res_v = run_cmd(["virsh", "list", "--all", "--name"])
+                vms = [v.strip() for v in res_v.stdout.split("\n") if v.strip()]
+                for vm in vms:
+                    xml_res = run_cmd(["virsh", "dumpxml", vm])
+                    if xml_res.returncode == 0:
+                        uuids = re.findall(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", xml_res.stdout)
+                        for u in uuids:
+                            if u.lower() not in mapping:
+                                mapping[u.lower()] = vm
+            except Exception:
+                pass
+
+        return mapping
+
+    @staticmethod
     def get_active_mdevs(bus_id: str) -> list:
         defined_info = GPUInfoManager.get_defined_mdevs()
+        vm_mapping = GPUInfoManager.get_mdev_vm_mapping()
         mdevs = []
         base_dir = "/sys/class/mdev_bus"
         if not os.path.exists(base_dir):
@@ -174,12 +210,14 @@ class GPUInfoManager:
                             type_id = os.path.basename(os.path.realpath(type_dir))
                         
                         is_persistent = defined_info.get(item, {}).get("persistent", False)
+                        used_by_vm = vm_mapping.get(item.lower(), None)
                         mdevs.append({
                             "uuid": item,
                             "profile_name": type_name,
                             "type_id": type_id,
                             "sysfs_path": f"/sys/bus/mdev/devices/{item}",
-                            "persistent": is_persistent
+                            "persistent": is_persistent,
+                            "used_by_vm": used_by_vm
                         })
         return mdevs
 

@@ -87,8 +87,17 @@ class MIGManager:
         bus_id = target_gpu["bus_id"]
         smi_gpu_id = str(target_gpu["index"])
 
-        # 1. Normalize profile input e.g. "GRID A100-3-20C", "3g.20gb", "grid_a100-3g.20gb"
-        input_lower = profile_name.lower().strip()
+        # 1. Normalize profile input e.g. "GRID A100-3-20C", "3g.20gb", "nvidia-475"
+        real_pname = profile_name
+        profiles_db = CapacityManager.get_supported_profiles_from_sysfs(bus_id)
+        for p in profiles_db:
+            pname_norm = p["profile_name"].lower().replace(" ", "").replace("-", "")
+            input_norm = profile_name.lower().replace(" ", "").replace("-", "")
+            if pname_norm == input_norm or p["type_id"].lower() == profile_name.lower():
+                real_pname = p["profile_name"]
+                break
+
+        input_lower = real_pname.lower().strip()
         
         # Extract raw MIG profile (e.g. 3g.20gb)
         raw_mig_profile = input_lower.replace("grid_a100-", "").replace("grid a100-", "")

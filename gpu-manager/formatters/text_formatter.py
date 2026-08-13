@@ -28,10 +28,13 @@ class TextFormatter(BaseFormatter):
                 lines.append("  [mdev Devices]")
                 for mdev in mdevs:
                     pers = "Yes (--auto)" if mdev.get("persistent") else "No"
+                    vm_info = mdev.get("used_by_vm")
+                    vm_str = vm_info if vm_info else "None (Free)"
                     lines.append(f"  - UUID       : {mdev['uuid']}")
                     lines.append(f"    Profile    : {mdev['profile_name']} (Type: {mdev['type_id']})")
                     lines.append(f"    sysfs Path : {mdev['sysfs_path']}")
                     lines.append(f"    Persistent : {pers}")
+                    lines.append(f"    Used By VM : {vm_str}")
             else:
                 lines.append("  [mdev Devices] None")
         lines.append("=" * 88)

@@ -32,7 +32,8 @@ class MDEVManager:
 
         # If target GPU is in MIG Mode, auto-ensure hardware MIG instance exists before starting mdev
         if mig_enabled:
-            p_lower = profile_name.lower().replace("grid_a100-", "").replace("grid a100-", "").strip()
+            real_pname = matched_profile["profile_name"]
+            p_lower = real_pname.lower().replace("grid_a100-", "").replace("grid a100-", "").strip()
             # Convert "3-20c" format to "3g.20gb"
             m_c = re.match(r"^(\d+)-(\d+)c$", p_lower)
             if m_c:
