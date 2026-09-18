@@ -1,0 +1,201 @@
+--- sample/gpudiscovery.sh.org	2026-09-02 14:17:45
++++ sample/gpudiscovery.sh	2026-09-02 16:38:27
+@@ -615,32 +615,32 @@
+ # Given a PCI address (e.g. "00:02.0"), return its IOMMU group or "null"
+ get_iommu_group() {
+ 	local addr="$1"
+-	local xml
+-	xml=$(get_nodedev_xml "$addr")
+-	local group
+-	group=$(echo "$xml" | xmlstarlet sel -t -v "//iommuGroup/@number" 2>/dev/null || true)
+-	echo "${group:-null}"
++	local sysfs_addr
++	sysfs_addr=$(normalize_pci_address "$addr")
++	if [[ -L "/sys/bus/pci/devices/$sysfs_addr/iommu_group" ]]; then
++		local gpath
++		gpath=$(readlink "/sys/bus/pci/devices/$sysfs_addr/iommu_group" 2>/dev/null || true)
++		echo "${gpath##*/}"
++	else
++		echo "null"
++	fi
+ }
+ 
+ # Given a PCI address, output "TOTALVFS NUMVFS"
+ get_sriov_counts() {
+ 	local addr="$1"
+-	local xml
+-	xml=$(get_nodedev_xml "$addr")
++	local sysfs_addr
++	sysfs_addr=$(normalize_pci_address "$addr")
+ 
+ 	local totalvfs=0
+ 	local numvfs=0
+ 
+-	if [[ -n "$xml" ]]; then
+-		# Check for SR-IOV capability before parsing
+-		local cap_xml
+-		cap_xml=$(echo "$xml" | xmlstarlet sel -t -c "//capability[@type='virt_functions']" 2>/dev/null || true)
+-
+-		if [[ -n "$cap_xml" ]]; then
+-			totalvfs=$(echo "$cap_xml" | xmlstarlet sel -t -v "/capability/@maxCount" 2>/dev/null || true)
+-			numvfs=$(echo "$cap_xml" | xmlstarlet sel -t -v "count(/capability/address)" 2>/dev/null || true)
+-		fi
++	if [[ -f "/sys/bus/pci/devices/$sysfs_addr/sriov_totalvfs" ]]; then
++		totalvfs=$(<"/sys/bus/pci/devices/$sysfs_addr/sriov_totalvfs")
+ 	fi
++	if [[ -f "/sys/bus/pci/devices/$sysfs_addr/sriov_numvfs" ]]; then
++		numvfs=$(<"/sys/bus/pci/devices/$sysfs_addr/sriov_numvfs")
++	fi
+ 
+ 	echo "${totalvfs:-0} ${numvfs:-0}"
+ }
+@@ -648,11 +648,42 @@
+ # Given a PCI address, return its NUMA node (or -1 if none)
+ get_numa_node() {
+ 	local addr="$1"
+-	local xml
+-	xml=$(get_nodedev_xml "$addr")
+-	local node
+-	node=$(echo "$xml" | xmlstarlet sel -t -v "//numa/@node" 2>/dev/null || true)
+-	echo "${node:--1}"
++	local sysfs_addr
++	sysfs_addr=$(normalize_pci_address "$addr")
++	if [[ -f "/sys/bus/pci/devices/$sysfs_addr/numa_node" ]]; then
++		local node
++		node=$(<"/sys/bus/pci/devices/$sysfs_addr/numa_node")
++		echo "${node:--1}"
++	else
++		echo "-1"
++	fi
++}
++
++declare -A global_mdev_parent
++declare -A global_mdev_type
++
++build_mdev_cache() {
++	if [[ -d "/sys/bus/mdev/devices" ]]; then
++		for MDEV_SYS in /sys/bus/mdev/devices/*; do
++			[[ -d "$MDEV_SYS" ]] || continue
++			local m_uuid="${MDEV_SYS##*/}"
++
++			local parent=""
++			if [[ -L "$MDEV_SYS/device" ]]; then
++				parent=$(readlink "$MDEV_SYS/device" 2>/dev/null || true)
++				parent="${parent##*/}"
++			fi
++
++			local mtype=""
++			if [[ -L "$MDEV_SYS/mdev_type" ]]; then
++				mtype=$(readlink "$MDEV_SYS/mdev_type" 2>/dev/null || true)
++				mtype="${mtype##*/}"
++			fi
++
++			global_mdev_parent["$m_uuid"]="$parent"
++			global_mdev_type["$m_uuid"]="$mtype"
++		done
++	fi
+ }
+ 
+ # Given a PCI address, return its PCI root (the top‐level bridge ID, e.g.
+@@ -775,6 +806,8 @@
+ process_mdev_instances() {
+ 	local mdev_base_path="$1"
+ 	local bdf="$2"
++	local sysfs_bdf
++	sysfs_bdf=$(normalize_pci_address "$bdf")
+ 
+ 	if [[ ! -d "$mdev_base_path" ]]; then
+ 		return
+@@ -783,34 +816,62 @@
+ 	for PROF_DIR in "$mdev_base_path"/*; do
+ 		[[ -d "$PROF_DIR" ]] || continue
+ 
++		local PROF_ID="${PROF_DIR##*/}"
+ 		local PROFILE_NAME
+ 		if [[ -f "$PROF_DIR/name" ]]; then
+ 			PROFILE_NAME=$(<"$PROF_DIR/name")
+ 		else
+-			PROFILE_NAME=$(basename "$PROF_DIR")
++			PROFILE_NAME="$PROF_ID"
+ 		fi
+ 
+ 		parse_and_add_gpu_properties "$PROF_DIR/description"
+ 
++		local found_uuids=()
++
++		# Option A: $PROF_DIR/devices/*
+ 		local DEVICE_DIR="$PROF_DIR/devices"
+ 		if [[ -d "$DEVICE_DIR" ]]; then
+ 			for UDIR in "$DEVICE_DIR"/*; do
+ 				[[ -d "$UDIR" ]] || continue
+-				local MDEV_UUID
+-				MDEV_UUID=$(basename "$UDIR")
++				found_uuids+=("${UDIR##*/}")
++			done
++		fi
+ 
+-				local DOMAIN BUS SLOT FUNC
+-				parse_pci_address "$bdf"
++		# Option B: $PROF_DIR/* UUID pattern entries
++		for UDIR in "$PROF_DIR"/*; do
++			[[ -d "$UDIR" ]] || continue
++			local bname="${UDIR##*/}"
++			if [[ "$bname" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
++				found_uuids+=("$bname")
++			fi
++		done
+ 
+-				local raw
+-				raw="${mdev_to_vm[$MDEV_UUID]:-}"
+-				local USED_JSON
+-				USED_JSON=$(to_json_vm "$raw")
++		# Option C: Global pre-cached mdev lookup
++		for m_uuid in "${!global_mdev_parent[@]}"; do
++			local p_bdf="${global_mdev_parent[$m_uuid]}"
++			local p_type="${global_mdev_type[$m_uuid]}"
++			if [[ "$p_bdf" == "$sysfs_bdf" && "$p_type" == "$PROF_ID" ]]; then
++				found_uuids+=("$m_uuid")
++			fi
++		done
+ 
+-				vlist+=(
+-					"{\"mdev_uuid\":\"$MDEV_UUID\",\"profile_name\":$(json_escape "$PROFILE_NAME"),\"max_instances\":$MAX_INSTANCES,\"video_ram\":$VIDEO_RAM,\"max_heads\":$MAX_HEADS,\"max_resolution_x\":$MAX_RESOLUTION_X,\"max_resolution_y\":$MAX_RESOLUTION_Y,\"libvirt_address\":{\"domain\":\"$DOMAIN\",\"bus\":\"$BUS\",\"slot\":\"$SLOT\",\"function\":\"$FUNC\"},\"used_by_vm\":$USED_JSON}")
+-			done
+-		fi
++		declare -A seen_uuids
++		for MDEV_UUID in "${found_uuids[@]}"; do
++			[[ -n "$MDEV_UUID" ]] || continue
++			[[ -z "${seen_uuids[$MDEV_UUID]:-}" ]] || continue
++			seen_uuids["$MDEV_UUID"]=1
++
++			local DOMAIN BUS SLOT FUNC
++			parse_pci_address "$bdf"
++
++			local raw
++			raw="${mdev_to_vm[$MDEV_UUID]:-}"
++			local USED_JSON
++			USED_JSON=$(to_json_vm "$raw")
++
++			vlist+=(
++				"{\"mdev_uuid\":\"$MDEV_UUID\",\"profile_name\":$(json_escape "$PROFILE_NAME"),\"max_instances\":$MAX_INSTANCES,\"video_ram\":$VIDEO_RAM,\"max_heads\":$MAX_HEADS,\"max_resolution_x\":$MAX_RESOLUTION_X,\"max_resolution_y\":$MAX_RESOLUTION_Y,\"libvirt_address\":{\"domain\":\"$DOMAIN\",\"bus\":\"$BUS\",\"slot\":\"$SLOT\",\"function\":\"$FUNC\"},\"used_by_vm\":$USED_JSON}")
++		done
+ 	done
+ }
+ 
+@@ -818,6 +879,7 @@
+ 
+ # Parse nvidia-smi vgpu profiles once at the beginning
+ parse_nvidia_vgpu_profiles
++build_mdev_cache
+ 
+ # `lspci -nnm` keeps the existing output format for devices in PCI domain 0
+ # (short "bb:ss.f" form) and includes the domain prefix only for devices on
+@@ -907,7 +969,7 @@
+ 	# === VF instances (SR-IOV / MIG) ===
+ 	VF_ARRAY="[]"
+ 	declare -a flist=()
+-	if ((TOTALVFS > 0)); then
++	if ((TOTALVFS > 0)) || [[ -e "/sys/bus/pci/devices/$SYSFS_ADDR/virtfn0" ]]; then
+ 		for VF_LINK in /sys/bus/pci/devices/"$SYSFS_ADDR"/virtfn*; do
+ 			[[ -L $VF_LINK ]] || continue
+ 			VF_PATH=$(readlink -f "$VF_LINK")

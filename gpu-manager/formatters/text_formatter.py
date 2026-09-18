@@ -11,6 +11,21 @@ class TextFormatter(BaseFormatter):
             lines.append(f"GPU {node['index']} [{node['bus_id']}] - {node['model']} (MIG Mode: {node['mig_mode']})")
             lines.append(f"Temp: {node.get('temperature_c', 'N/A')}C | Power: {node.get('power_draw_w', 'N/A')}W / {node.get('power_limit_w', 'N/A')}W")
             lines.append(f"Memory: Used {node.get('used_memory_mb', 0)}MB / Total {node.get('total_memory_mb', 0)}MB (Free: {node.get('free_memory_mb', 0)}MB)")
+            if "mdev_usage_summary" in node:
+                summary = node["mdev_usage_summary"]
+                lines.append(
+                    "MDEV Usage: "
+                    f"Free {summary.get('free', 0)} / "
+                    f"In Use {summary.get('in_use', 0)} / "
+                    f"Unknown {summary.get('unknown', 0)}"
+                )
+                if "safe_for_mdev_delete" in node:
+                    lines.append(f"Safe for MDEV Delete: {'Yes' if node['safe_for_mdev_delete'] else 'No'}")
+                if "safe_for_mig_targeted_delete" in node:
+                    lines.append(
+                        "Safe for Targeted MIG Delete: "
+                        f"{'Yes' if node['safe_for_mig_targeted_delete'] else 'No'}"
+                    )
             lines.append("-" * 88)
             
             # MIG 인스턴스
@@ -29,14 +44,20 @@ class TextFormatter(BaseFormatter):
                 for mdev in mdevs:
                     pers = "Yes (--auto)" if mdev.get("persistent") else "No"
                     vm_info = mdev.get("used_by_vm")
-                    vm_str = vm_info if vm_info else "None (Free)"
                     lines.append(f"  - UUID       : {mdev['uuid']}")
                     lines.append(f"    Profile    : {mdev['profile_name']} (Type: {mdev['type_id']})")
                     lines.append(f"    sysfs Path : {mdev['sysfs_path']}")
                     lines.append(f"    Persistent : {pers}")
-                    lines.append(f"    Used By VM : {vm_str}")
+                    if mdev.get("usage_state"):
+                        lines.append(f"    Usage State : {mdev['usage_state']}")
+                    if vm_info:
+                        lines.append(f"    Used By VM : {vm_info}")
+                    elif not mdev.get("vm_mapping_known", True):
+                        lines.append("    Used By VM : Unknown (mapping unavailable)")
             else:
                 lines.append("  [mdev Devices] None")
+            if not node.get("mdev_state_known", True):
+                lines.append("  [WARNING] MDEV state is incomplete; destructive operations are blocked.")
         lines.append("=" * 88)
         return "\n".join(lines)
 
@@ -87,4 +108,3 @@ class TextFormatter(BaseFormatter):
                 lines.append(f"  - {act}")
             lines.append("=" * 88)
         return "\n".join(lines)
-

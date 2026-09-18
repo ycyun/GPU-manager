@@ -6,7 +6,9 @@
 
 ## 1. 사전 준비 작업 및 자동 점검 (Prerequisites & Doctor System)
 
-`gpu-manager`는 호스트 가상화 환경의 8대 필수 사전 설정을 자동으로 진단하는 **`gpu-manager doctor`** (또는 `check`) 및 자동 조치 엔진 **`gpu-manager doctor --fix`**를 내장하고 있습니다.
+`gpu-manager`는 호스트 가상화 환경의 8대 필수 사전 설정을 자동으로 진단하는 **`gpu-manager doctor`** (또는 `check`) 및 자동 조치 엔진 **`gpu-manager doctor --fix --yes`**를 내장하고 있습니다. 변경 없이 조치 계획만 확인하려면 **`gpu-manager doctor --fix --dry-run`**을 사용합니다.
+
+JSON 출력에는 `schema_version`, `operation`, `request_id`, `status`가 공통으로 포함됩니다. 성공 응답은 `result`, 실패 응답은 `error`(`code`, `message`, `retryable`)를 사용하며, 기존 최상위 필드는 호환성을 위해 당분간 함께 제공합니다. 외부 자동화에서는 envelope 내부 필드 사용을 권장합니다.
 
 ### (1) 8대 사전 환경 점검 항목
 1. **BIOS & 커널 IOMMU 가상화**: `/proc/cmdline` 내 `intel_iommu=on` / `amd_iommu=on` 활성화 점검
@@ -18,6 +20,8 @@
 7. **vGPU Daemon 서비스**: `nvidia-vgpud` 및 `nvidia-vgpu-mgr` 서비스 점검
 8. **SR-IOV 부팅 서비스**: `/etc/systemd/system/nvidia-sriov.service` 생성 및 enable 점검
 
+패키지 관리자 탐지는 AbleStack 전용 `aspm`/`aspkg`를 우선합니다. `aspkg`는 `rpm`과 같은 패키지 조회 backend이고, `aspm`은 `dnf`/`yum`과 같은 저장소 설치 backend입니다. 일반 RPM 계열에서는 `dnf` 또는 `yum`을 사용하며, `rpm`만 발견된 경우에는 설치 backend가 아닌 조회 전용 환경으로 보고합니다.
+
 ### (2) Doctor 점검 및 자동 수리 사용법
 ```bash
 # 호스트 가상화 사전 환경 8대 항목 일괄 진단
@@ -26,7 +30,7 @@ gpu-manager doctor
 gpu-manager check
 
 # 미설정된 사전 항목(모듈 로드, conf 파일 작성, sriov 서비스 생성 등) 일괄 자동 수리
-gpu-manager doctor --fix
+gpu-manager doctor --fix --yes
 # 또는
 gpu-manager check --fix
 ```
@@ -61,7 +65,7 @@ DESCRIPTION
 | 명령어 (Command) | 동등 축약 (Alias/Shortcut) | 설명 및 용도 | 주요 인자/플래그 |
 | :--- | :--- | :--- | :--- |
 | **`set`** | N/A | GPU 운영 모드 전환 (MIG, vGPU, Passthrough) | `--gpu <ID>`, `[mig\|vgpu\|passthrough]`, `--no-reset` |
-| **`get`** | **`status`** | GPU 작동 모드, 하드웨어 상태, mdev/MIG 점유 및 VFIO 준비상태 종합 출력 | `--gpu <ID\|all>`, `--all`, `-o <format>` |
+| **`get`** | **`status`** | GPU 작동 모드, 하드웨어 상태, MDEV/MIG 점유 및 snapshot 신뢰성 종합 출력 | `--gpu <ID\|all>`, `--all`, `-o <format>` |
 | **`create`** | `mig create`, `mdev create` | 하드웨어 MIG + vGPU mdev 원스톱 생성 및 기본 영구 자동 등록(`mdevctl --auto`) | `--gpu <ID>`, `--profile <NAME>`, `--count <N>`, `--uuid <UUID>` |
 | **`delete`** | N/A | 특정 mdev UUID 핀포인트 삭제 또는 GPU별/전체 지정 삭제 | `--uuid <UUID>`, `--all`, `--gpu <ID>` |
 | **`reset`** | **`delete --all`** | 노드 전체 또는 특정 GPU의 자원 전면 정밀 초기화 | `--gpu <ID>`, `--all` |
@@ -94,7 +98,7 @@ DESCRIPTION
 ---
 
 ### (2) `gpu-manager get` / `gpu-manager status` (종합 상태 진단)
-대상 GPU의 현재 운영 모드, 온도, 전력, VRAM 사용량, Slice 잔여량, active/defined mdev 현황 및 KVM VFIO 준비 상태를 종합 출력합니다.
+대상 GPU의 현재 운영 모드, 온도, 전력, VRAM 사용량, Slice 잔여량, active/defined MDEV 현황 및 MIG/MDEV snapshot 신뢰성을 종합 출력합니다. IOMMU, VFIO module, vGPU daemon, SR-IOV service readiness는 `doctor` 명령으로 별도 확인합니다.
 
 - **구문**: `gpu-manager get [--gpu <GPU_ID> | --all]` (또는 `gpu-manager status`)
 - **예시 입력**:
@@ -183,6 +187,8 @@ DESCRIPTION
 ## 5. Dynamic Shell Autocomplete Setup Guide (Bash & Zsh)
 
 `gpu-manager`는 터미널 `Tab` 키로 명령어, 옵션, 모드, 가용 프로필 및 실존 UUID를 동적으로 자동 완성합니다.
+
+GPU index와 PCI BDF, 잔여 capacity가 있는 프로필, 생성 가능한 count, active/defined MDEV UUID, 실제 MIG GI ID는 `completion-values` 내부 조회 경로를 통해 실행 시점에 수집됩니다.
 
 ### ① 동적 자동 완성 (Dynamic Autocomplete) 특징
 - **`gpu-manager create --gpu 1 --profile <TAB>`**: 현재 잔여 용량(`REMAINING CAPACITY > 0`)이 1개 이상 남아있는 생성 가능 프로필만 추천.

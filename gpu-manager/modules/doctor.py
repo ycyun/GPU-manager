@@ -2,6 +2,7 @@ import os
 import subprocess
 import shutil
 from modules.cmd_runner import run_cmd
+from modules.package_manager import PackageManager
 
 SRIOV_SERVICE_CONTENT = """[Unit]
 Description=Enable NVIDIA GPU SR-IOV Virtual Functions at Boot
@@ -32,6 +33,54 @@ WantedBy=multi-user.target
 
 class DoctorManager:
     @staticmethod
+    def _write_managed_file(path: str, content: str, action: str) -> dict:
+        """Write a managed config only after preserving an existing version."""
+        backup_path = None
+        try:
+            if os.path.exists(path):
+                with open(path, "r") as f:
+                    current = f.read()
+                if current == content:
+                    return {
+                        "action": action,
+                        "status": "success",
+                        "file": path,
+                        "unchanged": True,
+                    }
+
+                backup_path = f"{path}.gpu-manager.bak"
+                if not os.path.exists(backup_path):
+                    shutil.copy2(path, backup_path)
+
+            with open(path, "w") as f:
+                f.write(content)
+            result = {"action": action, "status": "success", "file": path}
+            if backup_path:
+                result["backup_file"] = backup_path
+            return result
+        except Exception as exc:
+            result = {
+                "action": action,
+                "status": "error",
+                "file": path,
+                "message": str(exc),
+            }
+            if backup_path:
+                result["backup_file"] = backup_path
+            return result
+
+    @staticmethod
+    def _fix_command(action: str, command: list) -> dict:
+        result = run_cmd(command)
+        return {
+            "action": action,
+            "status": "success" if result.returncode == 0 else "error",
+            "command": command,
+            "return_code": result.returncode,
+            "message": (result.stdout or result.stderr or "").strip(),
+        }
+
+    @staticmethod
     def check_iommu() -> dict:
         cmdline_path = "/proc/cmdline"
         if os.path.exists(cmdline_path):
@@ -56,8 +105,24 @@ class DoctorManager:
     @staticmethod
     def check_mdevctl() -> dict:
         if shutil.which("mdevctl"):
-            return {"status": "OK", "name": "mdevctl Package", "details": "mdevctl tool is installed."}
-        return {"status": "FAIL", "name": "mdevctl Package", "details": "mdevctl tool is not found. Install via 'dnf install mdevctl'."}
+            manager = PackageManager.detect()
+            result = {"status": "OK", "name": "mdevctl Package", "details": "mdevctl tool is installed."}
+            if manager:
+                result["package_manager"] = manager.describe()
+            return result
+
+        manager = PackageManager.detect()
+        result = {
+            "status": "FAIL",
+            "name": "mdevctl Package",
+            "details": "mdevctl tool is not found.",
+            "package_manager": manager.describe() if manager else None,
+        }
+        if manager and manager.can_install:
+            result["fix_command"] = [manager.executable, "install", "-y", "mdevctl"]
+        else:
+            result["details"] += " No supported repository package manager was detected."
+        return result
 
     @staticmethod
     def check_persistenced() -> dict:
@@ -112,6 +177,14 @@ class DoctorManager:
     @staticmethod
     def check_sriov_service() -> dict:
         service_path = "/etc/systemd/system/nvidia-sriov.service"
+        sriov_tool = "/usr/lib/nvidia/sriov-manage"
+        if not os.path.exists(sriov_tool):
+            return {
+                "status": "FAIL",
+                "name": "NVIDIA SR-IOV Manager",
+                "details": f"{sriov_tool} does not exist; SR-IOV VFs cannot be enabled by the configured service.",
+                "path": sriov_tool,
+            }
         if os.path.exists(service_path):
             try:
                 res = run_cmd(["systemctl", "is-enabled", "nvidia-sriov.service"])
@@ -120,7 +193,13 @@ class DoctorManager:
             except Exception:
                 pass
             return {"status": "WARN", "name": "NVIDIA SR-IOV Boot Service", "details": f"{service_path} exists but not enabled."}
-        return {"status": "WARN", "name": "NVIDIA SR-IOV Boot Service", "details": f"{service_path} does not exist."}
+        return {
+            "status": "WARN",
+            "name": "NVIDIA SR-IOV Boot Service",
+            "details": f"{service_path} does not exist.",
+            "path": service_path,
+            "sriov_tool": sriov_tool,
+        }
 
 
     @staticmethod
@@ -147,64 +226,114 @@ class DoctorManager:
 
 
     @staticmethod
-    def fix_all() -> dict:
+    def fix_all(dry_run: bool = False, yes: bool = False) -> dict:
+        if dry_run:
+            return {
+                "status": "success",
+                "dry_run": True,
+                "message": "No host changes were made. The following remediation steps would be attempted.",
+                "actions_taken": [
+                    {"action": "install_mdevctl", "command": "package-manager install -y mdevctl"},
+                    {"action": "enable_persistence", "command": "systemctl enable --now nvidia-persistenced"},
+                    {"action": "enable_vfio", "command": "modprobe nvidia-vgpu-vfio"},
+                    {"action": "enable_vgpu_services", "command": "systemctl enable --now nvidia-vgpud nvidia-vgpu-mgr"},
+                    {"action": "enable_sriov_service", "file": "/etc/systemd/system/nvidia-sriov.service"},
+                ],
+            }
+        if not yes:
+            return {
+                "status": "error",
+                "code": "confirmation_required",
+                "message": "doctor --fix changes host services and files; rerun with --yes or use --dry-run.",
+            }
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            return {
+                "status": "error",
+                "code": "root_required",
+                "message": "doctor --fix requires root privileges.",
+            }
+
         fix_results = []
 
         # 1. mdevctl
         if not shutil.which("mdevctl"):
-            res = run_cmd(["dnf", "install", "-y", "mdevctl"])
-            if res.returncode == 0:
-                fix_results.append("Installed mdevctl package.")
+            manager = PackageManager.detect()
+            if not manager:
+                fix_results.append({
+                    "action": "install_mdevctl",
+                    "status": "error",
+                    "message": "No supported package manager found (aspm, aspkg, dnf, yum, apt-get, rpm, or dpkg).",
+                })
             else:
-                fix_results.append("Failed to install mdevctl via dnf.")
+                install_result = manager.install("mdevctl")
+                install_result["action"] = "install_mdevctl"
+                fix_results.append(install_result)
+                if install_result["status"] == "success":
+                    fix_results.append({
+                        "action": "verify_mdevctl",
+                        "status": "success" if shutil.which("mdevctl") else "error",
+                        "message": "mdevctl availability checked after installation.",
+                    })
 
         # 2. nvidia-persistenced / fallback service
         res_pers = run_cmd(["systemctl", "enable", "--now", "nvidia-persistenced"])
+        fix_results.append({
+            "action": "enable_persistence",
+            "status": "success" if res_pers.returncode == 0 else "error",
+            "command": ["systemctl", "enable", "--now", "nvidia-persistenced"],
+            "return_code": res_pers.returncode,
+            "message": (res_pers.stdout or res_pers.stderr or "").strip(),
+        })
         if res_pers.returncode != 0 or "not found" in (res_pers.stderr or "").lower():
             pers_service_path = "/etc/systemd/system/nvidia-persistenced.service"
-            try:
-                with open(pers_service_path, "w") as f:
-                    f.write(PERSISTENCED_SERVICE_CONTENT)
-                run_cmd(["systemctl", "daemon-reload"])
-                run_cmd(["systemctl", "enable", "--now", "nvidia-persistenced.service"])
-                fix_results.append(f"Created fallback {pers_service_path} to automatically run 'nvidia-smi -pm 1' at boot.")
-            except Exception as e:
-                fix_results.append(f"Failed creating fallback persistence service: {e}")
-        else:
-            fix_results.append("Enabled nvidia-persistenced service.")
+            write_result = DoctorManager._write_managed_file(
+                pers_service_path, PERSISTENCED_SERVICE_CONTENT, "write_persistence_fallback"
+            )
+            fix_results.append(write_result)
+            if write_result["status"] == "success":
+                fix_results.append(DoctorManager._fix_command("reload_systemd", ["systemctl", "daemon-reload"]))
+                fix_results.append(DoctorManager._fix_command(
+                    "enable_persistence_fallback",
+                    ["systemctl", "enable", "--now", "nvidia-persistenced.service"],
+                ))
         
-        run_cmd(["nvidia-smi", "-pm", "1"])
+        fix_results.append(DoctorManager._fix_command("enable_persistence_mode", ["nvidia-smi", "-pm", "1"]))
 
 
         # 3. nvidia-vgpu-vfio module & conf
-        run_cmd(["modprobe", "nvidia-vgpu-vfio"])
+        fix_results.append(DoctorManager._fix_command("load_vfio_module", ["modprobe", "nvidia-vgpu-vfio"]))
         conf_path = "/etc/modules-load.d/nvidia-vgpu-vfio.conf"
-        try:
-            os.makedirs(os.path.dirname(conf_path), exist_ok=True)
-            with open(conf_path, "w") as f:
-                f.write("nvidia-vgpu-vfio\n")
-            fix_results.append(f"Loaded nvidia-vgpu-vfio module and wrote {conf_path}.")
-        except Exception as e:
-            fix_results.append(f"Failed writing {conf_path}: {e}")
+        os.makedirs(os.path.dirname(conf_path), exist_ok=True)
+        fix_results.append(DoctorManager._write_managed_file(
+            conf_path, "nvidia-vgpu-vfio\n", "write_vfio_module_config"
+        ))
 
         # 4. vgpu daemons
-        run_cmd(["systemctl", "enable", "--now", "nvidia-vgpud", "nvidia-vgpu-mgr"])
-        fix_results.append("Enabled and started nvidia-vgpud and nvidia-vgpu-mgr.")
+        fix_results.append(DoctorManager._fix_command(
+            "enable_vgpu_services",
+            ["systemctl", "enable", "--now", "nvidia-vgpud", "nvidia-vgpu-mgr"],
+        ))
 
         # 5. nvidia-sriov.service
         service_path = "/etc/systemd/system/nvidia-sriov.service"
-        try:
-            with open(service_path, "w") as f:
-                f.write(SRIOV_SERVICE_CONTENT)
-            run_cmd(["systemctl", "daemon-reload"])
-            run_cmd(["systemctl", "enable", "--now", "nvidia-sriov.service"])
-            fix_results.append(f"Created and enabled {service_path}.")
-        except Exception as e:
-            fix_results.append(f"Failed configuring {service_path}: {e}")
+        write_result = DoctorManager._write_managed_file(
+            service_path, SRIOV_SERVICE_CONTENT, "write_sriov_service"
+        )
+        fix_results.append(write_result)
+        if write_result["status"] == "success":
+            fix_results.append(DoctorManager._fix_command("reload_systemd", ["systemctl", "daemon-reload"]))
+            fix_results.append(DoctorManager._fix_command(
+                "enable_sriov_service",
+                ["systemctl", "enable", "--now", "nvidia-sriov.service"],
+            ))
 
         recheck = DoctorManager.check_all()
+        has_failures = any(
+            isinstance(item, dict) and item.get("status") == "error"
+            for item in fix_results
+        )
         return {
-            "status": "success",
+            "status": "partial_failure" if has_failures else "success",
             "message": "Executed automatic fix routines for host virtualization prerequisites.",
             "actions_taken": fix_results,
             "overall_health": recheck["overall_health"],

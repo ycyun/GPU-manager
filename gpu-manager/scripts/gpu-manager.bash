@@ -1,62 +1,43 @@
-# gpu-manager Bash Shell Autocompletion script
-
+# gpu-manager Bash completion
 _gpu_manager_completions() {
-    local cur prev words cword
+    local cur prev words cword gpu profile candidate
     _init_completion || return
-
     local commands="set get create delete reset doctor check status profiles mig vgpu mdev completion"
-
-
+    local options="--gpu --profile --count --uuid --gi-id --all --output -o --debug -d --verbose -v --persistent --non-persistent --no-reset --raw-mig-only --fix --dry-run --yes"
+    local i kind=""
+    gpu="all"; profile=""
+    for ((i=1; i<cword; i++)); do
+        [[ "${words[i]}" == "--gpu" ]] && gpu="${words[i+1]}"
+        [[ "${words[i]}" == "--profile" ]] && profile="${words[i+1]}"
+    done
     if [[ ${cword} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
         return 0
     fi
-
+    case "${prev}" in
+        --gpu) kind="gpu"; gpu="all" ;;
+        --profile) kind="profile" ;;
+        --count) kind="count" ;;
+        --uuid) kind="uuid" ;;
+        --gi-id) kind="gi-id" ;;
+    esac
+    if [[ -n "$kind" ]]; then
+        COMPREPLY=()
+        if [[ -n "$profile" ]]; then
+            while IFS= read -r candidate; do
+                [[ -n "$candidate" && "$candidate" == "$cur"* ]] && COMPREPLY+=("$candidate")
+            done < <(gpu-manager completion-values --kind "$kind" --gpu "$gpu" --profile "$profile" 2>/dev/null)
+        else
+            while IFS= read -r candidate; do
+                [[ -n "$candidate" && "$candidate" == "$cur"* ]] && COMPREPLY+=("$candidate")
+            done < <(gpu-manager completion-values --kind "$kind" --gpu "$gpu" 2>/dev/null)
+        fi
+        return 0
+    fi
     case "${words[1]}" in
-        set)
-            if [[ "${prev}" == "--gpu" ]]; then
-                COMPREPLY=( $(compgen -W "0 1 all" -- "${cur}") )
-            else
-                COMPREPLY=( $(compgen -W "mig vgpu passthrough --gpu --mig --vgpu --passthrough" -- "${cur}") )
-            fi
-            ;;
-        get|status|profiles)
-            if [[ "${prev}" == "--gpu" ]]; then
-                COMPREPLY=( $(compgen -W "0 1 all" -- "${cur}") )
-            else
-                COMPREPLY=( $(compgen -W "--gpu --output -o -d" -- "${cur}") )
-            fi
-            ;;
-        create)
-            if [[ "${prev}" == "--gpu" ]]; then
-                COMPREPLY=( $(compgen -W "0 1" -- "${cur}") )
-            elif [[ "${prev}" == "--profile" ]]; then
-                # Dynamically fetch available profiles with remaining capacity > 0
-                local profs=$(gpu-manager profiles -o json 2>/dev/null | grep -o '"profile_name": "[^"]*"' | cut -d'"' -f4 | sort -u)
-                COMPREPLY=( $(compgen -W "${profs}" -- "${cur}") )
-            else
-                COMPREPLY=( $(compgen -W "--gpu --profile --count --uuid --persistent --non-persistent" -- "${cur}") )
-            fi
-            ;;
-        delete)
-            if [[ "${prev}" == "--uuid" ]]; then
-                # Dynamically fetch active mdev UUIDs
-                local uuids=$(gpu-manager status -o json 2>/dev/null | grep -o '"uuid": "[^"]*"' | cut -d'"' -f4)
-                COMPREPLY=( $(compgen -W "${uuids}" -- "${cur}") )
-            elif [[ "${prev}" == "--gpu" ]]; then
-                COMPREPLY=( $(compgen -W "0 1 all" -- "${cur}") )
-            else
-                COMPREPLY=( $(compgen -W "--uuid --gpu --all" -- "${cur}") )
-            fi
-            ;;
-        reset)
-            if [[ "${prev}" == "--gpu" ]]; then
-                COMPREPLY=( $(compgen -W "0 1 all" -- "${cur}") )
-            else
-                COMPREPLY=( $(compgen -W "--gpu --all" -- "${cur}") )
-            fi
-            ;;
+        set) COMPREPLY=( $(compgen -W "mig vgpu passthrough $options" -- "${cur}") ) ;;
+        mig|vgpu|mdev) COMPREPLY=( $(compgen -W "enable disable create destroy delete $options" -- "${cur}") ) ;;
+        *) COMPREPLY=( $(compgen -W "$options" -- "${cur}") ) ;;
     esac
 }
-
 complete -F _gpu_manager_completions gpu-manager main.py

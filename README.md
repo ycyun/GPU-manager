@@ -13,11 +13,13 @@
   - 남은 가용 용량(Remaining Capacity > 0) 프로필 동적 생성 (`create --profile`)
   - 특정 UUID 핀포인트 삭제 및 동적 Tap 완성 지원 (`delete --uuid`)
   - 특정 GPU 또는 시스템 전체 가상 자원 원클릭 초기화 (`reset`, `delete --all`)
-- 📊 **통합 상태 및 사전에더점검 조회 (`get`)**: GPU 장치별 모드, 준비 상태, 생성된 mdev 목록 교차 검증
+- 📊 **통합 상태 조회 (`get`)**: GPU 장치별 모드와 생성된 MDEV/MIG 목록 교차 검증
 - 🏥 **호스트 가상화 헬스 닥터 (`doctor` / `check`)**:
-  - IOMMU, GRID 드라이버, mdevctl, Persistence Daemon, VFIO 모듈 등 8가지 핵심 가상화 항목 진단
-  - 자동 원클릭 자동 수리 엔진 지원 (`gpu-manager doctor --fix`)
-- ⌨️ **Dynamic Shell Autocomplete 기본 탑재**: Bash 및 Zsh 동적 Tab 자동 완성 100% 지원
+  - IOMMU, GRID 드라이버, mdevctl, Persistence Daemon, VFIO 모듈 및 SR-IOV 등 핵심 가상화 항목 진단
+  - 명시적 승인 기반 호스트 자동 수리 엔진 지원 (`gpu-manager doctor --fix --yes`)
+- 📦 **자동화 연동용 JSON 응답 envelope**: 공통 schema version, operation, request ID, 오류 코드 및 재시도 가능 여부 제공
+- ⌨️ **Dynamic Shell Autocomplete 기본 탑재**: Bash 및 Zsh 동적 Tab 자동 완성
+  - GPU index/BDF, 잔여 capacity가 있는 프로필, 생성 가능한 count, MDEV UUID, MIG GI ID를 실행 시점에 조회
 - 📚 **NVIDIA NLS 3.6.1 DLS 라이선싱 구축 매뉴얼 포함**: KVM UEFI 배포, OS 관리자 권한 설정(`enable_sudo.sh`), Portal 바인딩 가이드
 
 ---
@@ -35,6 +37,8 @@ cd GPU-manager
 sudo make install
 ```
 
+`make install`은 Bash completion을 `/etc/bash_completion.d/gpu-manager`에, Zsh completion을 `/usr/local/share/zsh/site-functions/_gpu-manager`에 설치합니다. 각 스크립트는 실행 시점의 GPU, 프로필, MDEV UUID 및 MIG GI 상태를 조회합니다.
+
 ### 2. 호스트 가상화 상태 점검 및 자동 수리 (Doctor System)
 
 ```bash
@@ -42,8 +46,12 @@ sudo make install
 gpu-manager doctor
 
 # 미설치 서비스(nvidia-sriov.service, persistence daemon 등) 자동 수리 및 설정
-sudo gpu-manager doctor --fix
+sudo gpu-manager doctor --fix --yes
+# 변경 없이 조치 계획만 확인
+gpu-manager doctor --fix --dry-run
 ```
+
+`doctor`는 AbleStack의 `aspm`/`aspkg`를 우선 탐지합니다. `aspkg`는 `rpm`과 같은 패키지 조회 backend로, `aspm`은 `dnf`/`yum`과 같은 저장소 설치 backend로 사용합니다. 일반 RPM 계열에서는 `dnf` 또는 `yum`을 설치 backend로 사용하고, `rpm`만 있는 경우에는 조회 전용 환경으로만 취급합니다.
 
 ### 3. Shell Autocomplete 설정 (Bash / Zsh)
 
@@ -56,6 +64,8 @@ source ~/.bashrc
 echo 'eval "$(gpu-manager completion zsh)"' >> ~/.zshrc
 source ~/.zshrc
 ```
+
+자동 완성 후보는 `nvidia-smi`, sysfs, `mdevctl` 상태를 실행 시점에 조회합니다. 장비 상태가 바뀌면 별도 재생성 없이 다음 Tab 입력부터 후보에 반영됩니다.
 
 ---
 
